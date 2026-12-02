@@ -1,5 +1,5 @@
 name: trada_app
-description: "A new Flutter project."
+description: "TRADA Market Analyst — User Portal Mobile App"
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -9,6 +9,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  http: ^1.3.0
+  shared_preferences: ^2.5.3
+  google_fonts: ^6.2.1
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
@@ -17,3 +21,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/trada-logo.png

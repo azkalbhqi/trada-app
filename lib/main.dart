@@ -1,16 +1,24 @@
 import 'package:flutter/material.dart';
+import 'core/theme/app_theme.dart';
+import 'screens/splash_screen.dart';
 
 void main() {
-  runApp(const MainApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const TradaApp());
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class TradaApp extends StatelessWidget {
+  const TradaApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Hello World!'))),
+    return MaterialApp(
+      title: 'TRADA User Portal',
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
+      darkTheme: AppTheme.darkTheme(),
+      theme: AppTheme.darkTheme(),
+      home: const SplashScreen(),
     );
   }
 }
