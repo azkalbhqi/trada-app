@@ -8,6 +8,7 @@ import 'info_tab.dart';
 import 'login_screen.dart';
 import 'market_tab.dart';
 import 'news_tab.dart';
+import 'notifications_page.dart';
 import 'profile_tab.dart';
 import 'signals_tab.dart';
 
@@ -57,6 +58,14 @@ class _PortalShellState extends State<PortalShell> {
     setState(() => _currentIndex = index);
   }
 
+  void _openNotifications() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => NotificationsPage(onNavigateTab: _navigateToTab),
+      ),
+    );
+  }
+
   void _openProfile() {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -99,45 +108,58 @@ class _PortalShellState extends State<PortalShell> {
       appBar: AppBar(
         backgroundColor: AppColors.background,
         surfaceTintColor: Colors.transparent,
-        titleSpacing: 16,
-        title: Image.asset(
-          'assets/images/trada-logo.png',
-          height: 30,
-          fit: BoxFit.contain,
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
+        centerTitle: true,
+        leadingWidth: 56,
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: Center(
             child: InkWell(
               onTap: _openProfile,
               borderRadius: BorderRadius.circular(999),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
                 decoration: BoxDecoration(
                   color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(999),
+                  shape: BoxShape.circle,
                   border: Border.all(color: AppColors.border),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(
-                      radius: 11,
-                      backgroundColor: AppColors.primary.withValues(alpha: 0.2),
-                      child: Text(
-                        _user.username.isNotEmpty
-                            ? _user.username[0].toUpperCase()
-                            : 'U',
-                        style: AppTheme.caption(AppColors.primaryHover)
-                            .copyWith(fontSize: 11, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _user.username,
-                      style: AppTheme.caption(AppColors.textPrimary),
-                    ),
-                  ],
+                child: const Icon(
+                  Icons.person_outline_rounded,
+                  size: 20,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ),
+        ),
+        title: Image.asset(
+          'assets/images/trada-logo.png',
+          height: 28,
+          fit: BoxFit.contain,
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: InkWell(
+                onTap: _openNotifications,
+                borderRadius: BorderRadius.circular(999),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: const Icon(
+                    Icons.notifications_none_rounded,
+                    size: 20,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
               ),
             ),

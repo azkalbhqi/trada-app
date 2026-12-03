@@ -26,18 +26,32 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
+  Future<void>? _initFuture;
   bool _ready = false;
+  String? _initError;
   String? _currentToken;
+  String _lastSyncStatus = 'Pending';
   int? _pendingTabIndex;
   void Function(int tabIndex)? onNavigateTab;
   StreamSubscription<String>? _tokenRefreshSub;
 
-  Future<void> init() async {
-    if (_ready) return;
+  bool get isReady => _ready;
+  String? get currentToken => _currentToken;
+  String get lastSyncStatus => _lastSyncStatus;
+
+  Future<void> init() {
+    if (_ready) return Future.value();
+    return _initFuture ??= _performInit().whenComplete(() {
+      if (!_ready) _initFuture = null;
+    });
+  }
+
+  Future<void> _performInit() async {
     try {
-      await Firebase.initializeApp().timeout(const Duration(seconds: 5));
-    } catch (_) {
-      // Firebase config missing or timed out; skip safely so app never blocks.
+      await Firebase.initializeApp().timeout(const Duration(seconds: 8));
+    } catch (e) {
+      _initError = e.toString();
+      _lastSyncStatus = 'Firebase init failed: $e';
       return;
     }
 
@@ -61,6 +75,7 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.createNotificationChannel(_channel);
+    unawaited(androidPlugin?.requestNotificationsPermission());
 
     final messaging = FirebaseMessaging.instance;
     unawaited(
@@ -86,13 +101,15 @@ class NotificationService {
       _handleRemoteMessageTap(initialMsg);
     }
 
-    _tokenRefreshSub ??= messaging.onRegistered.listen((newToken) {
+    // ignore: deprecated_member_use
+    _tokenRefreshSub ??= messaging.onTokenRefresh.listen((newToken) {
       _currentToken = newToken;
       _sendTokenToBackend(newToken);
     });
 
     _ready = true;
-    unawaited(messaging.register().catchError((_) {}));
+    _initError = null;
+    unawaited(syncTokenWithBackend());
   }
 
   int? consumePendingTab() {
@@ -101,21 +118,35 @@ class NotificationService {
     return tab;
   }
 
-  Future<void> syncTokenWithBackend() async {
-    if (!_ready) return;
+  Future<String> syncTokenWithBackend() async {
+    await init();
+    if (!_ready) {
+      _lastSyncStatus = _initError != null
+          ? 'Firebase init failed: $_initError'
+          : 'Firebase not initialized';
+      return _lastSyncStatus;
+    }
     try {
-      if (_currentToken != null && _currentToken!.isNotEmpty) {
-        await _sendTokenToBackend(_currentToken!);
-      } else {
-        await FirebaseMessaging.instance.register();
+      // ignore: deprecated_member_use
+      final token = _currentToken ?? await FirebaseMessaging.instance.getToken();
+      if (token == null || token.isEmpty) {
+        _lastSyncStatus = 'FCM token unavailable';
+        return _lastSyncStatus;
       }
-    } catch (_) {}
+      _currentToken = token;
+      await _sendTokenToBackend(token);
+      return _lastSyncStatus;
+    } catch (e) {
+      _lastSyncStatus = 'Sync error: $e';
+      return _lastSyncStatus;
+    }
   }
 
   Future<void> unregisterFromBackend() async {
     if (!_ready) return;
     try {
-      final token = _currentToken;
+      // ignore: deprecated_member_use
+      final token = _currentToken ?? await FirebaseMessaging.instance.getToken();
       if (token != null && token.isNotEmpty) {
         await ApiClient.instance.delete(
           '/auth/device-token',
@@ -123,13 +154,17 @@ class NotificationService {
         );
       }
       _currentToken = null;
-      await FirebaseMessaging.instance.unregister();
+      // ignore: deprecated_member_use
+      await FirebaseMessaging.instance.deleteToken();
     } catch (_) {}
   }
 
   Future<void> _sendTokenToBackend(String token) async {
     final accessToken = await ApiClient.instance.getAccessToken();
-    if (accessToken == null || accessToken.isEmpty) return;
+    if (accessToken == null || accessToken.isEmpty) {
+      _lastSyncStatus = 'No access token (not signed in)';
+      return;
+    }
 
     final platform = kIsWeb
         ? 'web'
@@ -145,25 +180,33 @@ class NotificationService {
           'platform': platform,
         },
       );
-    } catch (_) {}
+      _lastSyncStatus = 'Synced with backend';
+    } catch (e) {
+      _lastSyncStatus = 'Backend error: $e';
+    }
   }
 
   Future<void> _showForegroundNotification(RemoteMessage message) async {
     final notification = message.notification;
-    if (notification == null) return;
+    final title = notification?.title ?? message.data['title']?.toString();
+    final body = notification?.body ?? message.data['body']?.toString();
+    if (title == null && body == null) return;
 
     final type = message.data['type']?.toString();
     await _localNotifications.show(
       id: message.hashCode,
-      title: notification.title,
-      body: notification.body,
+      title: title,
+      body: body,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.id,
           _channel.name,
           channelDescription: _channel.description,
-          importance: Importance.high,
-          priority: Priority.high,
+          importance: Importance.max,
+          priority: Priority.max,
+          playSound: true,
+          enableVibration: true,
+          visibility: NotificationVisibility.public,
           icon: '@mipmap/ic_launcher',
         ),
         iOS: const DarwinNotificationDetails(
@@ -196,4 +239,3 @@ class NotificationService {
     }
   }
 }
-

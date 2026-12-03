@@ -275,6 +275,11 @@ class _DashboardTabState extends State<DashboardTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
+          Text(
+            'Wassup ${widget.user.username}!',
+            style: AppTheme.headline(),
+          ),
+          const SizedBox(height: 14),
           if (_error != null) ...[
             Container(
               padding: const EdgeInsets.all(14),
