@@ -1,5 +1,7 @@
+import 'dart:async';
 import '../models/models.dart';
 import 'api_client.dart';
+import 'notification_service.dart';
 
 class AuthService {
   AuthService._();
@@ -68,6 +70,7 @@ class AuthService {
       refreshToken: session['refresh_token']?.toString(),
       userMap: userMap,
     );
+    unawaited(NotificationService.instance.syncTokenWithBackend());
 
     return AuthUser.fromJson(userMap);
   }
@@ -98,6 +101,7 @@ class AuthService {
         refreshToken: session['refresh_token']?.toString(),
         userMap: userMap,
       );
+      unawaited(NotificationService.instance.syncTokenWithBackend());
     }
 
     return (
@@ -116,10 +120,12 @@ class AuthService {
       throw ApiException('User profile missing from response.');
     }
     await _api.saveSession(userMap: userMap);
+    unawaited(NotificationService.instance.syncTokenWithBackend());
     return AuthUser.fromJson(userMap);
   }
 
   Future<void> logout() async {
+    await NotificationService.instance.unregisterFromBackend();
     try {
       await _api.post('/auth/logout', skipAuthRefresh: true);
     } catch (_) {

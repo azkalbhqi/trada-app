@@ -8,8 +8,10 @@ class PortalService {
   final ApiClient _api = ApiClient.instance;
 
   Future<List<TradingSignal>> getSignals({bool refresh = false}) async {
-    final res = await _api.get('/signal', forceRefresh: refresh)
-        as Map<String, dynamic>;
+    final res = await _api.get(
+      '/signal',
+      forceRefresh: refresh,
+    ) as Map<String, dynamic>;
     final list = res['data'] as List<dynamic>? ?? const [];
     return list
         .whereType<Map<String, dynamic>>()
@@ -18,8 +20,10 @@ class PortalService {
   }
 
   Future<List<TradingSignal>> getSignalsBySender(String senderId) async {
-    final res = await _api.get('/signal/sender/$senderId', forceRefresh: true)
-        as Map<String, dynamic>;
+    final res = await _api.get(
+      '/signal/sender/$senderId',
+      forceRefresh: true,
+    ) as Map<String, dynamic>;
     final list = res['data'] as List<dynamic>? ?? const [];
     return list
         .whereType<Map<String, dynamic>>()
@@ -27,9 +31,13 @@ class PortalService {
         .toList();
   }
 
-  Future<List<InformationItem>> getAllInformation({bool refresh = false}) async {
-    final res = await _api.get('/information', forceRefresh: refresh)
-        as Map<String, dynamic>;
+  Future<List<InformationItem>> getAllInformation({
+    bool refresh = false,
+  }) async {
+    final res = await _api.get(
+      '/information',
+      forceRefresh: refresh,
+    ) as Map<String, dynamic>;
     final list = res['data'] as List<dynamic>? ?? const [];
     return list
         .whereType<Map<String, dynamic>>()
@@ -80,15 +88,24 @@ class PortalService {
       forceRefresh: refresh,
     ) as Map<String, dynamic>;
 
-    final data = res['data'] as Map<String, dynamic>? ?? {};
-    final modulesMap = (data['modules'] is Map<String, dynamic>)
-        ? data['modules'] as Map<String, dynamic>
-        : data;
+    final raw = res['data'];
+    if (raw is List) {
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(MarketModuleData.fromJson)
+          .toList();
+    }
+    if (raw is Map<String, dynamic>) {
+      final modulesMap = (raw['modules'] is Map<String, dynamic>)
+          ? raw['modules'] as Map<String, dynamic>
+          : raw;
 
-    return modulesMap.values
-        .whereType<Map<String, dynamic>>()
-        .map(MarketModuleData.fromJson)
-        .toList();
+      return modulesMap.values
+          .whereType<Map<String, dynamic>>()
+          .map(MarketModuleData.fromJson)
+          .toList();
+    }
+    return const [];
   }
 
   Future<MarketModuleData> getMarketByModule(

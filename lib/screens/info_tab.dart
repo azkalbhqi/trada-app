@@ -3,6 +3,7 @@ import '../core/config/app_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
 import '../services/portal_service.dart';
+import '../utils/debouncer.dart';
 import '../widgets/trada_widgets.dart';
 
 class InfoTab extends StatefulWidget {
@@ -22,10 +23,9 @@ class InfoTab extends StatefulWidget {
 class _InfoTabState extends State<InfoTab> {
   final _portal = PortalService.instance;
   final _searchCtrl = TextEditingController();
+  final _debouncer = Debouncer(delay: const Duration(milliseconds: 350));
 
   List<InformationItem> _infos = [];
-  List<TradingSignal> _signals = [];
-  FearAndGreedData? _fearGreed;
   bool _loading = true;
   String? _error;
   String _query = '';
@@ -38,6 +38,7 @@ class _InfoTabState extends State<InfoTab> {
 
   @override
   void dispose() {
+    _debouncer.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -49,19 +50,11 @@ class _InfoTabState extends State<InfoTab> {
     });
 
     try {
-      final results = await Future.wait([
-        _portal.getAllInformation(refresh: refresh).catchError((e) {
-          throw e;
-        }),
-        _portal.getSignals(refresh: refresh).catchError((_) => <TradingSignal>[]),
-        _portal.getFearAndGreed(refresh: refresh).catchError((_) => null),
-      ]);
+      final infos = await _portal.getAllInformation(refresh: refresh);
 
       if (!mounted) return;
       setState(() {
-        _infos = results[0] as List<InformationItem>;
-        _signals = results[1] as List<TradingSignal>;
-        _fearGreed = results[2] as FearAndGreedData?;
+        _infos = infos;
       });
     } catch (e) {
       if (!mounted) return;
@@ -83,12 +76,6 @@ class _InfoTabState extends State<InfoTab> {
 
   @override
   Widget build(BuildContext context) {
-    final activeCount = _signals
-        .where((s) =>
-            s.status.toLowerCase() == 'active' ||
-            s.status.toLowerCase() == 'running')
-        .length;
-
     return RefreshIndicator(
       color: AppColors.primary,
       backgroundColor: AppColors.surface,
@@ -96,197 +83,41 @@ class _InfoTabState extends State<InfoTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          // Hero Card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.border),
-              boxShadow: AppShadows.subtleGlow,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: AppColors.primary.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              color: AppColors.secondary,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'LIVE MARKET INTELLIGENCE',
-                            style: AppTheme.overline(AppColors.primaryHover)
-                                .copyWith(fontSize: 10),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      onPressed: () => _loadData(refresh: true),
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(
-                        Icons.refresh_rounded,
-                        size: 18,
-                        color: _loading
-                            ? AppColors.primaryHover
-                            : AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Welcome back, ${widget.user.username}',
+          // Briefings Header + Refresh
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Information',
                   style: AppTheme.headline(),
                 ),
-                const SizedBox(height: 8),
-                const JustifiedBodyText(
-                  'Read curated market intelligence briefings, macroeconomic updates, and verified trading insights directly from TRADA analysts in one focused dark-mode terminal.',
+              ),
+              IconButton(
+                onPressed: () => _loadData(refresh: true),
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  color: _loading
+                      ? AppColors.primaryHover
+                      : AppColors.textSecondary,
                 ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () => widget.onNavigateTab(0),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                          foregroundColor: AppColors.textPrimary,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        icon: const Icon(Icons.bar_chart_rounded, size: 16),
-                        label: Text(
-                          'Markets',
-                          style: AppTheme.caption(AppColors.textPrimary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => widget.onNavigateTab(1),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.primaryHover,
-                          side: const BorderSide(color: AppColors.primary),
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        icon: const Icon(Icons.trending_up_rounded, size: 16),
-                        label: Text(
-                          'Signals ($activeCount)',
-                          style: AppTheme.caption(AppColors.primaryHover),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 16),
-
-          // Fear & Greed Card
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'CRYPTO FEAR & GREED',
-                      style: AppTheme.overline(AppColors.textMuted),
-                    ),
-                    const Icon(
-                      Icons.speed_rounded,
-                      size: 18,
-                      color: AppColors.primary,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                FearGreedGaugeWidget(data: _fearGreed),
-                const SizedBox(height: 12),
-                const Divider(color: AppColors.border, height: 1),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Active Signals: $activeCount',
-                      style: AppTheme.mono(
-                        size: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      'Briefings: ${_infos.length}',
-                      style: AppTheme.mono(
-                        size: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 22),
-
-          // Briefings Header + Search
-          Text(
-            'Market Information',
-            style: AppTheme.headline(),
-          ),
-          const SizedBox(height: 6),
-          const JustifiedBodyText(
-            'Curated analyst briefings, macro updates, and structured alpha reports published for TRADA portal members.',
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           TextField(
             controller: _searchCtrl,
-            onChanged: (v) => setState(() => _query = v),
+            onChanged: (v) => _debouncer.run(() {
+              if (mounted) setState(() => _query = v);
+            }),
             style: AppTheme.bodySmall(AppColors.textPrimary),
             decoration: InputDecoration(
-              hintText: 'Search briefings by title, content, or analyst...',
+              hintText: 'Search briefings...',
               prefixIcon: const Icon(
                 Icons.search_rounded,
                 size: 18,
                 color: AppColors.textMuted,
               ),
-              suffixIcon: _query.isNotEmpty
+              suffixIcon: (_query.isNotEmpty || _searchCtrl.text.isNotEmpty)
                   ? IconButton(
                       icon: const Icon(
                         Icons.close_rounded,
@@ -294,6 +125,7 @@ class _InfoTabState extends State<InfoTab> {
                         color: AppColors.textMuted,
                       ),
                       onPressed: () {
+                        _debouncer.cancel();
                         _searchCtrl.clear();
                         setState(() => _query = '');
                       },

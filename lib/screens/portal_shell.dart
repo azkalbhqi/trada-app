@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
 import '../services/api_client.dart';
+import '../services/notification_service.dart';
+import 'dashboard_tab.dart';
 import 'info_tab.dart';
 import 'login_screen.dart';
 import 'market_tab.dart';
@@ -19,8 +21,8 @@ class PortalShell extends StatefulWidget {
 }
 
 class _PortalShellState extends State<PortalShell> {
-  // Index 2 = Info (middle and main landing screen)
-  int _currentIndex = 2;
+  // 0 = Dashboard (left), 1 = Market, 2 = Info (middle), 3 = Signals, 4 = News
+  int _currentIndex = 0;
   late AuthUser _user;
 
   @override
@@ -28,6 +30,19 @@ class _PortalShellState extends State<PortalShell> {
     super.initState();
     _user = widget.initialUser;
     ApiClient.instance.onUnauthorized = _handleSessionExpired;
+    NotificationService.instance.onNavigateTab = _navigateToTab;
+    final pendingTab = NotificationService.instance.consumePendingTab();
+    if (pendingTab != null) {
+      _currentIndex = pendingTab;
+    }
+  }
+
+  @override
+  void dispose() {
+    if (NotificationService.instance.onNavigateTab == _navigateToTab) {
+      NotificationService.instance.onNavigateTab = null;
+    }
+    super.dispose();
   }
 
   void _handleSessionExpired() {
@@ -42,76 +57,89 @@ class _PortalShellState extends State<PortalShell> {
     setState(() => _currentIndex = index);
   }
 
+  void _openProfile() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: AppColors.background,
+          appBar: AppBar(
+            backgroundColor: AppColors.background,
+            surfaceTintColor: Colors.transparent,
+            title: Text('Profile', style: AppTheme.subhead()),
+            bottom: PreferredSize(
+              preferredSize: const Size.fromHeight(1),
+              child: Container(height: 1, color: AppColors.border),
+            ),
+          ),
+          body: SafeArea(
+            top: false,
+            child: ProfileTab(
+              user: _user,
+              onUserUpdated: (updated) => setState(() => _user = updated),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final pages = [
+      DashboardTab(user: _user, onNavigateTab: _navigateToTab),
       const MarketTab(),
-      const SignalsTab(),
       InfoTab(user: _user, onNavigateTab: _navigateToTab),
+      const SignalsTab(),
       const NewsTab(),
-      ProfileTab(
-        user: _user,
-        onUserUpdated: (updated) => setState(() => _user = updated),
-      ),
     ];
 
     return Scaffold(
       backgroundColor: AppColors.background,
+      extendBody: true,
       appBar: AppBar(
         backgroundColor: AppColors.background,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 16,
-        title: Row(
-          children: [
-            Image.asset(
-              'assets/images/trada-logo.png',
-              height: 28,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 10),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _tabTitle(_currentIndex),
-                  style: AppTheme.subhead(AppColors.textPrimary),
-                ),
-                Text(
-                  'TRADA USER PORTAL',
-                  style: AppTheme.overline(AppColors.primaryHover)
-                      .copyWith(fontSize: 9),
-                ),
-              ],
-            ),
-          ],
+        title: Image.asset(
+          'assets/images/trada-logo.png',
+          height: 30,
+          fit: BoxFit.contain,
         ),
         actions: [
-          Container(
-            margin: const EdgeInsets.only(right: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: InkWell(
+              onTap: _openProfile,
               borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: AppColors.success,
-                    shape: BoxShape.circle,
-                    boxShadow: AppShadows.profitGlow,
-                  ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppColors.border),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  _user.username,
-                  style: AppTheme.caption(AppColors.textPrimary),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircleAvatar(
+                      radius: 11,
+                      backgroundColor: AppColors.primary.withValues(alpha: 0.2),
+                      child: Text(
+                        _user.username.isNotEmpty
+                            ? _user.username[0].toUpperCase()
+                            : 'U',
+                        style: AppTheme.caption(AppColors.primaryHover)
+                            .copyWith(fontSize: 11, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _user.username,
+                      style: AppTheme.caption(AppColors.textPrimary),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -120,32 +148,24 @@ class _PortalShellState extends State<PortalShell> {
           child: Container(height: 1, color: AppColors.border),
         ),
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: pages,
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: 84 + MediaQuery.paddingOf(context).bottom,
+          ),
+          child: IndexedStack(
+            index: _currentIndex,
+            children: pages,
+          ),
+        ),
       ),
       bottomNavigationBar: _TradaBottomNav(
         currentIndex: _currentIndex,
         onSelect: _navigateToTab,
       ),
     );
-  }
-
-  String _tabTitle(int index) {
-    switch (index) {
-      case 0:
-        return 'Markets';
-      case 1:
-        return 'Signals';
-      case 2:
-        return 'Market Info';
-      case 3:
-        return 'Global News';
-      case 4:
-        return 'Profile';
-      default:
-        return 'TRADA';
-    }
   }
 }
 
@@ -160,92 +180,88 @@ class _TradaBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(top: BorderSide(color: AppColors.border, width: 1)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            children: [
-              _NavItem(
-                icon: Icons.bar_chart_rounded,
-                label: 'Market',
-                active: currentIndex == 0,
-                onTap: () => onSelect(0),
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.topCenter,
+          children: [
+            Container(
+              height: 64,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: AppColors.borderStrong),
+                boxShadow: AppShadows.subtleGlow,
               ),
-              _NavItem(
-                icon: Icons.trending_up_rounded,
-                label: 'Signals',
-                active: currentIndex == 1,
-                onTap: () => onSelect(1),
+              child: Row(
+                children: [
+                  _NavItem(
+                    icon: Icons.dashboard_rounded,
+                    label: 'Dashboard',
+                    active: currentIndex == 0,
+                    onTap: () => onSelect(0),
+                  ),
+                  _NavItem(
+                    icon: Icons.bar_chart_rounded,
+                    label: 'Market',
+                    active: currentIndex == 1,
+                    onTap: () => onSelect(1),
+                  ),
+                  const SizedBox(width: 68),
+                  _NavItem(
+                    icon: Icons.trending_up_rounded,
+                    label: 'Signals',
+                    active: currentIndex == 3,
+                    onTap: () => onSelect(3),
+                  ),
+                  _NavItem(
+                    icon: Icons.newspaper_rounded,
+                    label: 'News',
+                    active: currentIndex == 4,
+                    onTap: () => onSelect(4),
+                  ),
+                ],
               ),
-              // Middle & Main Tab: Info
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => onSelect(2),
-                  behavior: HitTestBehavior.opaque,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: currentIndex == 2
-                              ? AppColors.primary
-                              : AppColors.surfaceElevated,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: currentIndex == 2
-                                ? AppColors.primaryHover
-                                : AppColors.borderStrong,
-                          ),
-                          boxShadow: currentIndex == 2
-                              ? AppShadows.mediumGlow
-                              : null,
-                        ),
-                        child: Icon(
-                          Icons.menu_book_rounded,
-                          size: 20,
-                          color: currentIndex == 2
-                              ? AppColors.textPrimary
-                              : AppColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Info',
-                        style: AppTheme.overline(
-                          currentIndex == 2
-                              ? AppColors.primaryHover
-                              : AppColors.textMuted,
-                        ).copyWith(fontSize: 10),
-                      ),
-                    ],
+            ),
+            // Raised Center Circular Button (Information)
+            Positioned(
+              top: -18,
+              child: GestureDetector(
+                onTap: () => onSelect(2),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: currentIndex == 2
+                        ? AppColors.primary
+                        : AppColors.surfaceElevated,
+                    border: Border.all(
+                      color: currentIndex == 2
+                          ? AppColors.primaryHover
+                          : AppColors.borderStrong,
+                      width: 2,
+                    ),
+                    boxShadow: currentIndex == 2
+                        ? AppShadows.largeGlow
+                        : AppShadows.subtleGlow,
+                  ),
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    size: 24,
+                    color: currentIndex == 2
+                        ? AppColors.textPrimary
+                        : AppColors.textSecondary,
                   ),
                 ),
               ),
-              _NavItem(
-                icon: Icons.newspaper_rounded,
-                label: 'News',
-                active: currentIndex == 3,
-                onTap: () => onSelect(3),
-              ),
-              _NavItem(
-                icon: Icons.person_rounded,
-                label: 'Profile',
-                active: currentIndex == 4,
-                onTap: () => onSelect(4),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -272,25 +288,18 @@ class _NavItem extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         behavior: HitTestBehavior.opaque,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          decoration: BoxDecoration(
-            color: active
-                ? AppColors.primary.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 20, color: color),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                style: AppTheme.overline(color).copyWith(fontSize: 10),
-              ),
-            ],
-          ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.overline(color).copyWith(fontSize: 10),
+            ),
+          ],
         ),
       ),
     );

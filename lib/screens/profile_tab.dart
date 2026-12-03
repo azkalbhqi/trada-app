@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-import '../core/config/app_config.dart';
+
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
-import '../services/api_client.dart';
 import '../services/auth_service.dart';
 import '../widgets/trada_widgets.dart';
 import 'login_screen.dart';
@@ -24,18 +23,6 @@ class ProfileTab extends StatefulWidget {
 class _ProfileTabState extends State<ProfileTab> {
   bool _syncing = false;
   bool _loggingOut = false;
-  String _apiUrl = '';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadServerUrl();
-  }
-
-  Future<void> _loadServerUrl() async {
-    final url = await AppConfig.getApiBaseUrl();
-    if (mounted) setState(() => _apiUrl = url);
-  }
 
   Future<void> _syncProfile() async {
     setState(() => _syncing = true);
@@ -52,10 +39,7 @@ class _ProfileTabState extends State<ProfileTab> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.toString()),
-          backgroundColor: AppColors.error,
-        ),
+        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.error),
       );
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -183,10 +167,6 @@ class _ProfileTabState extends State<ProfileTab> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              const JustifiedBodyText(
-                'Your TRADA User Portal account is authenticated via Supabase Auth with automatic refresh token rotation enabled so you stay signed in across app restarts.',
-              ),
             ],
           ),
         ),
@@ -211,7 +191,10 @@ class _ProfileTabState extends State<ProfileTab> {
               _ProfileRow(label: 'User ID', value: '#${user.id}'),
               _ProfileRow(label: 'Username', value: user.username),
               _ProfileRow(label: 'Email', value: user.email),
-              _ProfileRow(label: 'Access Level', value: user.role.toUpperCase()),
+              _ProfileRow(
+                label: 'Access Level',
+                value: user.role.toUpperCase(),
+              ),
               _ProfileRow(label: 'Member Since', value: joined),
               const _ProfileRow(
                 label: 'Auto-Login',
@@ -223,73 +206,30 @@ class _ProfileTabState extends State<ProfileTab> {
         ),
         const SizedBox(height: 16),
 
-        // Server & Actions Card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
+        // Sync Session Button
+        OutlinedButton.icon(
+          onPressed: _syncing ? null : _syncProfile,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: AppColors.primaryHover,
+            side: const BorderSide(color: AppColors.primary),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'TERMINAL CONNECTION',
-                style: AppTheme.overline(AppColors.textMuted),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _apiUrl.isEmpty ? AppConfig.platformDefaultUrl : _apiUrl,
-                style: AppTheme.mono(size: 12, color: AppColors.textSecondary),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _syncing ? null : _syncProfile,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primaryHover,
-                        side: const BorderSide(color: AppColors.primary),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      icon: _syncing
-                          ? const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppColors.primaryHover,
-                              ),
-                            )
-                          : const Icon(Icons.sync_rounded, size: 16),
-                      label: const Text('Sync Session'),
-                    ),
+          icon: _syncing
+              ? const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppColors.primaryHover,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        await showServerConfigDialog(context);
-                        ApiClient.instance.clearCache();
-                        await _loadServerUrl();
-                      },
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.textPrimary,
-                        side: const BorderSide(color: AppColors.borderStrong),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                      icon: const Icon(Icons.dns_outlined, size: 16),
-                      label: const Text('Server URL'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+                )
+              : const Icon(Icons.sync_rounded, size: 16),
+          label: const Text('Sync Session'),
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 12),
 
         // Logout Button
         Container(

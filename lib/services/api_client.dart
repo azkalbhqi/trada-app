@@ -146,6 +146,18 @@ class ApiClient {
         skipAuthRefresh: skipAuthRefresh,
       );
 
+  Future<dynamic> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    bool skipAuthRefresh = false,
+  }) =>
+      request(
+        'DELETE',
+        endpoint,
+        body: body,
+        skipAuthRefresh: skipAuthRefresh,
+      );
+
   Future<dynamic> request(
     String method,
     String endpoint, {
@@ -200,7 +212,7 @@ class ApiClient {
           break;
         case 'DELETE':
           res = await http
-              .delete(uri, headers: headers)
+              .delete(uri, headers: headers, body: encodedBody)
               .timeout(const Duration(seconds: 20));
           break;
         default:

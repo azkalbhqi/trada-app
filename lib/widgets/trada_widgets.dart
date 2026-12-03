@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../core/config/app_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
 
@@ -408,65 +407,6 @@ class TradaSkeletonBox extends StatelessWidget {
       ),
     );
   }
-}
-
-Future<void> showServerConfigDialog(BuildContext context) async {
-  final currentUrl = await AppConfig.getApiBaseUrl();
-  if (!context.mounted) return;
-  final controller = TextEditingController(text: currentUrl);
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: AppColors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.borderStrong),
-      ),
-      title: Text('Backend Server URL', style: AppTheme.subhead()),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          JustifiedBodyText(
-            'Configure the TradaBackend API endpoint used by this mobile portal. Use 10.0.2.2:5000 for Android Emulator or your LAN/Vercel URL for physical devices.',
-            style: AppTheme.bodySmall(AppColors.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: controller,
-            style: AppTheme.mono(size: 12),
-            decoration: const InputDecoration(
-              hintText: 'http://10.0.2.2:5000',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () async {
-            await AppConfig.setApiBaseUrl('');
-            if (ctx.mounted) Navigator.pop(ctx);
-          },
-          child: Text(
-            'Reset Default',
-            style: AppTheme.caption(AppColors.textSecondary),
-          ),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(
-            backgroundColor: AppColors.primary,
-            foregroundColor: AppColors.textPrimary,
-          ),
-          onPressed: () async {
-            await AppConfig.setApiBaseUrl(controller.text);
-            if (ctx.mounted) Navigator.pop(ctx);
-          },
-          child: const Text('Save'),
-        ),
-      ],
-    ),
-  );
 }
 
 String formatRawNumber(double? val) {

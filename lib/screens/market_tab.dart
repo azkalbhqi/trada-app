@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
 import '../services/portal_service.dart';
+import '../utils/debouncer.dart';
 import '../widgets/trada_widgets.dart';
 
 class MarketTab extends StatefulWidget {
@@ -13,7 +14,6 @@ class MarketTab extends StatefulWidget {
 
 class _MarketTabState extends State<MarketTab> {
   static const _categories = [
-    (key: 'all', label: 'All'),
     (key: 'index-commodity', label: 'Index & Gold'),
     (key: 'us-stocks', label: 'US Stocks'),
     (key: 'indo-stocks', label: 'Indo Stocks'),
@@ -21,7 +21,6 @@ class _MarketTabState extends State<MarketTab> {
     (key: 'crypto', label: 'Crypto'),
   ];
 
-  String _selectedCategory = 'all';
   List<MarketModuleData> _modules = [];
   bool _loading = true;
   String? _error;
@@ -38,28 +37,30 @@ class _MarketTabState extends State<MarketTab> {
       _error = null;
     });
     try {
-      if (_selectedCategory == 'all') {
-        final data = await PortalService.instance.getMarketOverview(
-          limit: 12,
-          refresh: refresh,
-        );
-        if (!mounted) return;
-        setState(() => _modules = data);
-      } else {
-        final single = await PortalService.instance.getMarketByModule(
-          _selectedCategory,
-          limit: 25,
-          refresh: refresh,
-        );
-        if (!mounted) return;
-        setState(() => _modules = [single]);
-      }
+      final data = await PortalService.instance.getMarketOverview(
+        limit: 12,
+        refresh: refresh,
+      );
+      if (!mounted) return;
+      setState(() => _modules = data);
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _openCategory(String moduleKey, String label, {MarketModuleData? initial}) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MarketCategoryPage(
+          moduleKey: moduleKey,
+          title: label,
+          initialData: initial,
+        ),
+      ),
+    );
   }
 
   @override
@@ -74,7 +75,7 @@ class _MarketTabState extends State<MarketTab> {
           Row(
             children: [
               Expanded(
-                child: Text('Market Terminal', style: AppTheme.headline()),
+                child: Text('Market', style: AppTheme.headline()),
               ),
               IconButton(
                 onPressed: () => _loadMarkets(refresh: true),
@@ -87,35 +88,29 @@ class _MarketTabState extends State<MarketTab> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          const JustifiedBodyText(
-            'Track live asset prices across global equities, Indonesian stocks, commodities, treasury yields, and CoinMarketCap cryptocurrency rankings.',
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           SizedBox(
-            height: 36,
+            height: 34,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _categories.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, idx) {
                 final cat = _categories[idx];
-                final active = cat.key == _selectedCategory;
-                return ChoiceChip(
+                MarketModuleData? existing;
+                for (final m in _modules) {
+                  if (m.module == cat.key) {
+                    existing = m;
+                    break;
+                  }
+                }
+                return ActionChip(
                   label: Text(cat.label),
-                  selected: active,
-                  onSelected: (_) {
-                    setState(() => _selectedCategory = cat.key);
-                    _loadMarkets();
-                  },
+                  onPressed: () =>
+                      _openCategory(cat.key, cat.label, initial: existing),
                   backgroundColor: AppColors.surface,
-                  selectedColor: AppColors.primary.withValues(alpha: 0.2),
-                  side: BorderSide(
-                    color: active ? AppColors.primary : AppColors.borderStrong,
-                  ),
-                  labelStyle: AppTheme.caption(
-                    active ? AppColors.primaryHover : AppColors.textSecondary,
-                  ),
+                  side: const BorderSide(color: AppColors.borderStrong),
+                  labelStyle: AppTheme.caption(AppColors.textSecondary),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -123,7 +118,7 @@ class _MarketTabState extends State<MarketTab> {
               },
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 12),
           if (_error != null)
             Container(
               padding: const EdgeInsets.all(14),
@@ -134,7 +129,7 @@ class _MarketTabState extends State<MarketTab> {
                   color: AppColors.error.withValues(alpha: 0.35),
                 ),
               ),
-              child: JustifiedBodyText(
+              child: Text(
                 _error!,
                 style: AppTheme.bodySmall(AppColors.error),
               ),
@@ -148,50 +143,102 @@ class _MarketTabState extends State<MarketTab> {
               ),
             )
           else
-            ..._modules.map((mod) => _ModuleSection(mod: mod)),
+            ..._modules.map(
+              (mod) => _ModulePreviewSection(
+                mod: mod,
+                onSeeMore: () => _openCategory(
+                  mod.module,
+                  mod.label,
+                  initial: mod,
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _ModuleSection extends StatelessWidget {
+class _ModulePreviewSection extends StatelessWidget {
   final MarketModuleData mod;
+  final VoidCallback onSeeMore;
 
-  const _ModuleSection({required this.mod});
+  const _ModulePreviewSection({
+    required this.mod,
+    required this.onSeeMore,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final previewQuotes = mod.prices.take(2).toList();
+    final previewListings =
+        previewQuotes.isEmpty ? mod.listings.take(2).toList() : const <CryptoListing>[];
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Text(mod.label, style: AppTheme.subhead()),
-              const SizedBox(width: 8),
-              Text(
-                '(${mod.prices.length})',
-                style: AppTheme.mono(size: 12, color: AppColors.textMuted),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        mod.label,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.subhead(),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      '(${mod.prices.isNotEmpty ? mod.prices.length : mod.listings.length})',
+                      style: AppTheme.mono(size: 12, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: onSeeMore,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'See more',
+                      style: AppTheme.caption(AppColors.primaryHover),
+                    ),
+                    const SizedBox(width: 2),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: AppColors.primaryHover,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.48,
-            ),
-            itemCount: mod.prices.length,
-            itemBuilder: (_, idx) => _QuoteCard(quote: mod.prices[idx]),
-          ),
-          if (mod.listings.isNotEmpty) ...[
-            const SizedBox(height: 16),
+          const SizedBox(height: 6),
+          if (previewQuotes.isNotEmpty)
+            GridView.builder(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.48,
+              ),
+              itemCount: previewQuotes.length,
+              itemBuilder: (_, idx) => _QuoteCard(quote: previewQuotes[idx]),
+            )
+          else if (previewListings.isNotEmpty)
             Container(
               decoration: BoxDecoration(
                 color: AppColors.surface,
@@ -199,48 +246,262 @@ class _ModuleSection extends StatelessWidget {
                 border: Border.all(color: AppColors.border),
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: previewListings
+                    .map((coin) => _ListingRow(coin: coin))
+                    .toList(),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class MarketCategoryPage extends StatefulWidget {
+  final String moduleKey;
+  final String title;
+  final MarketModuleData? initialData;
+
+  const MarketCategoryPage({
+    super.key,
+    required this.moduleKey,
+    required this.title,
+    this.initialData,
+  });
+
+  @override
+  State<MarketCategoryPage> createState() => _MarketCategoryPageState();
+}
+
+class _MarketCategoryPageState extends State<MarketCategoryPage> {
+  final _searchCtrl = TextEditingController();
+  final _debouncer = Debouncer(delay: const Duration(milliseconds: 350));
+
+  MarketModuleData? _data;
+  String _query = '';
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _data = widget.initialData;
+    _loadCategory();
+  }
+
+  @override
+  void dispose() {
+    _debouncer.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadCategory({bool refresh = false}) async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await PortalService.instance.getMarketByModule(
+        widget.moduleKey,
+        limit: 50,
+        refresh: refresh,
+      );
+      if (!mounted) return;
+      setState(() => _data = res);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final mod = _data;
+    final quotes = (mod?.prices ?? const <MarketQuote>[]).where((item) {
+      if (q.isEmpty) return true;
+      return item.ticker.toLowerCase().contains(q) ||
+          (item.name?.toLowerCase().contains(q) ?? false) ||
+          (item.yahooSymbol?.toLowerCase().contains(q) ?? false);
+    }).toList();
+    final listings = (mod?.listings ?? const <CryptoListing>[]).where((coin) {
+      if (q.isEmpty) return true;
+      return coin.symbol.toLowerCase().contains(q) ||
+          coin.name.toLowerCase().contains(q);
+    }).toList();
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text(widget.title, style: AppTheme.subhead()),
+        actions: [
+          IconButton(
+            onPressed: () => _loadCategory(refresh: true),
+            icon: Icon(
+              Icons.refresh_rounded,
+              color: _loading
+                  ? AppColors.primaryHover
+                  : AppColors.textSecondary,
+            ),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        top: false,
+        child: RefreshIndicator(
+          color: AppColors.primary,
+          backgroundColor: AppColors.surface,
+          onRefresh: () => _loadCategory(refresh: true),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            children: [
+              TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => _debouncer.run(() {
+                  if (mounted) setState(() => _query = v);
+                }),
+                style: AppTheme.bodySmall(AppColors.textPrimary),
+                decoration: InputDecoration(
+                  hintText: 'Search ${widget.title.toLowerCase()}...',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  prefixIcon: const Icon(
+                    Icons.search_rounded,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                  suffixIcon: (_query.isNotEmpty || _searchCtrl.text.isNotEmpty)
+                      ? IconButton(
+                          icon: const Icon(Icons.close_rounded, size: 16),
+                          onPressed: () {
+                            _debouncer.cancel();
+                            _searchCtrl.clear();
+                            setState(() => _query = '');
+                          },
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (_error != null && mod == null)
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: AppColors.error.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: AppColors.error.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: AppTheme.bodySmall(AppColors.error),
+                  ),
+                )
+              else if (_loading && mod == null)
+                ...List.generate(
+                  4,
+                  (_) => const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: TradaSkeletonBox(height: 110),
+                  ),
+                )
+              else ...[
+                if (quotes.isNotEmpty)
+                  GridView.builder(
+                    padding: EdgeInsets.zero,
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 1.48,
+                    ),
+                    itemCount: quotes.length,
+                    itemBuilder: (_, idx) => _QuoteCard(quote: quotes[idx]),
+                  ),
+                if (listings.isNotEmpty) ...[
+                  if (quotes.isNotEmpty) const SizedBox(height: 16),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'CoinMarketCap Listings',
-                          style: AppTheme.subhead(),
-                        ),
-                        if (mod.fearAndGreed?.value != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: AppColors.primary.withValues(alpha: 0.3),
+                        Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'CoinMarketCap Listings',
+                                style: AppTheme.subhead(),
                               ),
-                            ),
-                            child: Text(
-                              'F&G: ${mod.fearAndGreed!.value}',
-                              style: AppTheme.mono(
-                                size: 11,
-                                color: AppColors.primaryHover,
-                              ),
-                            ),
+                              if (mod?.fearAndGreed?.value != null)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.primary
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: AppColors.primary
+                                          .withValues(alpha: 0.3),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'F&G: ${mod!.fearAndGreed!.value}',
+                                    style: AppTheme.mono(
+                                      size: 11,
+                                      color: AppColors.primaryHover,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
+                        ),
+                        const Divider(color: AppColors.border, height: 1),
+                        ...listings.map((coin) => _ListingRow(coin: coin)),
                       ],
                     ),
                   ),
-                  const Divider(color: AppColors.border, height: 1),
-                  ...mod.listings.map((coin) => _ListingRow(coin: coin)),
                 ],
-              ),
-            ),
-          ],
-        ],
+                if (quotes.isEmpty && listings.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 28,
+                      horizontal: 16,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'No matching assets',
+                        style: AppTheme.bodySmall(AppColors.textSecondary),
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

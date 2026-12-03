@@ -3,6 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
 import '../services/portal_service.dart';
+import '../utils/debouncer.dart';
 import '../widgets/trada_widgets.dart';
 
 class NewsTab extends StatefulWidget {
@@ -22,6 +23,7 @@ class _NewsTabState extends State<NewsTab> {
   ];
 
   final _searchCtrl = TextEditingController();
+  final _debouncer = Debouncer(delay: const Duration(milliseconds: 400));
   String _topic = 'finance';
   String _submittedSearch = '';
   String _localQuery = '';
@@ -37,6 +39,7 @@ class _NewsTabState extends State<NewsTab> {
 
   @override
   void dispose() {
+    _debouncer.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -86,7 +89,7 @@ class _NewsTabState extends State<NewsTab> {
           Row(
             children: [
               Expanded(
-                child: Text('Global Market News', style: AppTheme.headline()),
+                child: Text('News', style: AppTheme.headline()),
               ),
               IconButton(
                 onPressed: () => _loadNews(refresh: true),
@@ -99,11 +102,7 @@ class _NewsTabState extends State<NewsTab> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          const JustifiedBodyText(
-            'Search financial headlines across global wires and read full articles directly inside the TRADA portal.',
-          ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
           SizedBox(
             height: 36,
             child: ListView.separated(
@@ -138,9 +137,22 @@ class _NewsTabState extends State<NewsTab> {
               Expanded(
                 child: TextField(
                   controller: _searchCtrl,
-                  onChanged: (v) => setState(() => _localQuery = v),
+                  onChanged: (v) {
+                    _debouncer.run(() {
+                      if (!mounted) return;
+                      setState(() {
+                        _localQuery = v;
+                        _submittedSearch = v;
+                      });
+                      _loadNews();
+                    });
+                  },
                   onSubmitted: (v) {
-                    setState(() => _submittedSearch = v);
+                    _debouncer.cancel();
+                    setState(() {
+                      _localQuery = v;
+                      _submittedSearch = v;
+                    });
                     _loadNews();
                   },
                   style: AppTheme.bodySmall(AppColors.textPrimary),
@@ -151,10 +163,11 @@ class _NewsTabState extends State<NewsTab> {
                       size: 18,
                       color: AppColors.textMuted,
                     ),
-                    suffixIcon: _localQuery.isNotEmpty
+                    suffixIcon: (_localQuery.isNotEmpty || _searchCtrl.text.isNotEmpty)
                         ? IconButton(
                             icon: const Icon(Icons.close_rounded, size: 16),
                             onPressed: () {
+                              _debouncer.cancel();
                               _searchCtrl.clear();
                               setState(() {
                                 _localQuery = '';

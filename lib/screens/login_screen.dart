@@ -89,18 +89,6 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: IconButton(
-                    onPressed: () => showServerConfigDialog(context),
-                    tooltip: 'Server Settings',
-                    icon: const Icon(
-                      Icons.dns_outlined,
-                      color: AppColors.textSecondary,
-                      size: 20,
-                    ),
-                  ),
-                ),
                 Container(
                   constraints: const BoxConstraints(maxWidth: 440),
                   padding: const EdgeInsets.all(24),
@@ -115,36 +103,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Image.asset(
-                              'assets/images/trada-logo.png',
-                              height: 40,
-                              fit: BoxFit.contain,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'TRADA PORTAL',
-                                    style: AppTheme.headline(),
-                                  ),
-                                  Text(
-                                    'USER INTELLIGENCE TERMINAL',
-                                    style: AppTheme.overline(AppColors.primaryHover),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
+                        Center(
+                          child: Image.asset(
+                            'assets/images/trada-logo.png',
+                            height: 44,
+                            fit: BoxFit.contain,
+                          ),
                         ),
-                        const SizedBox(height: 16),
-                        const JustifiedBodyText(
-                          'Sign in with your Supabase-backed TRADA account to access live analyst signals, global financial wires, market summaries, and curated briefings. Your session remains active automatically across restarts.',
-                        ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 24),
                         Container(
                           padding: const EdgeInsets.all(4),
                           decoration: BoxDecoration(
