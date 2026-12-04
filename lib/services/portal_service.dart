@@ -152,6 +152,50 @@ class PortalService {
         .toList();
   }
 
+  Future<List<MarketSearchResult>> searchMarket({
+    required String query,
+    String? category,
+    int limit = 15,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+    final params = <String, String>{
+      'q': trimmed,
+      'limit': limit.toString(),
+      if (category != null && category.isNotEmpty) 'category': category,
+    };
+    final res =
+        await _api.get('/market/search', params: params) as Map<String, dynamic>;
+    final list = res['data'] as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(MarketSearchResult.fromJson)
+        .toList();
+  }
+
+  Future<MarketQuote> getMarketQuote({
+    required String symbol,
+    String? ticker,
+    String? name,
+    String? icon,
+    bool refresh = false,
+  }) async {
+    final params = <String, String>{
+      'symbol': symbol,
+      if (ticker != null && ticker.isNotEmpty) 'ticker': ticker,
+      if (name != null && name.isNotEmpty) 'name': name,
+      if (icon != null && icon.isNotEmpty) 'icon': icon,
+      if (refresh) 'refresh': 'true',
+    };
+    final res = await _api.get(
+      '/market/quote',
+      params: params,
+      forceRefresh: refresh,
+    ) as Map<String, dynamic>;
+    final data = res['data'] as Map<String, dynamic>? ?? <String, dynamic>{};
+    return MarketQuote.fromJson(data);
+  }
+
   Future<List<NewsArticle>> getNews({
     String topic = 'finance',
     String? inTitle,

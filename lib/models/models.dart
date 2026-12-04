@@ -133,6 +133,7 @@ class MarketQuote {
   final String ticker;
   final String? yahooSymbol;
   final String? name;
+  final String? icon;
   final double? price;
   final double? previousClose;
   final double? change;
@@ -151,6 +152,7 @@ class MarketQuote {
     required this.ticker,
     this.yahooSymbol,
     this.name,
+    this.icon,
     this.price,
     this.previousClose,
     this.change,
@@ -171,6 +173,7 @@ class MarketQuote {
       ticker: json['ticker']?.toString() ?? '',
       yahooSymbol: json['yahoo_symbol']?.toString(),
       name: json['name']?.toString(),
+      icon: json['icon']?.toString(),
       price: _toDouble(json['price']),
       previousClose: _toDouble(json['previous_close']),
       change: _toDouble(json['change']),
@@ -214,6 +217,7 @@ class CryptoListing {
   final String name;
   final String symbol;
   final String slug;
+  final String? icon;
   final double? circulatingSupply;
   final double? totalSupply;
   final double? maxSupply;
@@ -236,6 +240,7 @@ class CryptoListing {
     required this.name,
     required this.symbol,
     required this.slug,
+    this.icon,
     this.circulatingSupply,
     this.totalSupply,
     this.maxSupply,
@@ -260,6 +265,7 @@ class CryptoListing {
       name: json['name']?.toString() ?? '',
       symbol: json['symbol']?.toString() ?? '',
       slug: json['slug']?.toString() ?? '',
+      icon: json['icon']?.toString(),
       circulatingSupply: _toDouble(json['circulating_supply']),
       totalSupply: _toDouble(json['total_supply']),
       maxSupply: _toDouble(json['max_supply']),
@@ -409,6 +415,38 @@ class NewsArticle {
   String get bestBody =>
       body ?? content ?? fullText ?? description ?? snippet ?? 'No full article content available.';
   String? get bestOriginalUrl => originalUrl ?? url;
+}
+
+class MarketSearchResult {
+  final String ticker;
+  final String yahooSymbol;
+  final String name;
+  final String? exchange;
+  final String? quoteType;
+  final String? currency;
+  final String? icon;
+
+  MarketSearchResult({
+    required this.ticker,
+    required this.yahooSymbol,
+    required this.name,
+    this.exchange,
+    this.quoteType,
+    this.currency,
+    this.icon,
+  });
+
+  factory MarketSearchResult.fromJson(Map<String, dynamic> json) {
+    return MarketSearchResult(
+      ticker: json['ticker']?.toString() ?? json['yahoo_symbol']?.toString() ?? '',
+      yahooSymbol: json['yahoo_symbol']?.toString() ?? json['ticker']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      exchange: json['exchange']?.toString(),
+      quoteType: json['quote_type']?.toString(),
+      currency: json['currency']?.toString(),
+      icon: json['icon']?.toString(),
+    );
+  }
 }
 
 int? _toInt(dynamic value) {

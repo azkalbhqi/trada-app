@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+
 import '../core/config/app_config.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
@@ -52,10 +53,16 @@ class _DashboardTabState extends State<DashboardTab> {
 
     try {
       final results = await Future.wait([
-        _portal.getAllInformation(refresh: refresh).catchError((_) => <InformationItem>[]),
-        _portal.getSignals(refresh: refresh).catchError((_) => <TradingSignal>[]),
+        _portal
+            .getAllInformation(refresh: refresh)
+            .catchError((_) => <InformationItem>[]),
+        _portal
+            .getSignals(refresh: refresh)
+            .catchError((_) => <TradingSignal>[]),
         _portal.getFearAndGreed(refresh: refresh).catchError((_) => null),
-        _portal.getNews(topic: 'finance', refresh: refresh).catchError((_) => <NewsArticle>[]),
+        _portal
+            .getNews(topic: 'finance', refresh: refresh)
+            .catchError((_) => <NewsArticle>[]),
       ]);
 
       if (!mounted) return;
@@ -156,10 +163,7 @@ class _DashboardTabState extends State<DashboardTab> {
               const SizedBox(height: 6),
               Text(item.title, style: AppTheme.headline()),
               const SizedBox(height: 14),
-              Text(
-                item.body,
-                style: AppTheme.body(AppColors.textPrimary),
-              ),
+              Text(item.body, style: AppTheme.body(AppColors.textPrimary)),
             ],
           ),
         ),
@@ -205,7 +209,8 @@ class _DashboardTabState extends State<DashboardTab> {
                 ),
               ),
               const SizedBox(height: 16),
-              if (resolved.bestCover != null && resolved.bestCover!.isNotEmpty) ...[
+              if (resolved.bestCover != null &&
+                  resolved.bestCover!.isNotEmpty) ...[
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Image.network(
@@ -245,7 +250,10 @@ class _DashboardTabState extends State<DashboardTab> {
                   onPressed: () async {
                     final uri = Uri.tryParse(resolved.bestOriginalUrl!);
                     if (uri != null) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                      await launchUrl(
+                        uri,
+                        mode: LaunchMode.externalApplication,
+                      );
                     }
                   },
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
@@ -262,9 +270,11 @@ class _DashboardTabState extends State<DashboardTab> {
   @override
   Widget build(BuildContext context) {
     final activeCount = _signals
-        .where((s) =>
-            s.status.toLowerCase() == 'active' ||
-            s.status.toLowerCase() == 'running')
+        .where(
+          (s) =>
+              s.status.toLowerCase() == 'active' ||
+              s.status.toLowerCase() == 'running',
+        )
         .length;
     final newestInfos = _infos.take(3).toList();
 
@@ -276,7 +286,7 @@ class _DashboardTabState extends State<DashboardTab> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
           Text(
-            'Wassup ${widget.user.username}!',
+            'What\'s up, ${widget.user.username}!',
             style: AppTheme.headline(),
           ),
           const SizedBox(height: 14),
@@ -290,10 +300,7 @@ class _DashboardTabState extends State<DashboardTab> {
                   color: AppColors.error.withValues(alpha: 0.35),
                 ),
               ),
-              child: Text(
-                _error!,
-                style: AppTheme.bodySmall(AppColors.error),
-              ),
+              child: Text(_error!, style: AppTheme.bodySmall(AppColors.error)),
             ),
             const SizedBox(height: 16),
           ],

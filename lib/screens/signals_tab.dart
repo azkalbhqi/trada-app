@@ -21,11 +21,17 @@ class _SignalsTabState extends State<SignalsTab> {
   List<TradingSignal> _displayedSignals = [];
   String _selectedAdminKey = 'all';
   String _selectedAdminName = 'All Analysts';
+  bool _showHistory = false;
   String _statusFilter = 'all';
   String _typeFilter = 'all';
   String _query = '';
   bool _loading = true;
   String? _error;
+
+  bool _isLiveStatus(String status) {
+    final st = status.toLowerCase();
+    return st == 'active' || st == 'running';
+  }
 
   @override
   void initState() {
@@ -126,6 +132,10 @@ class _SignalsTabState extends State<SignalsTab> {
   List<TradingSignal> get _filteredSignals {
     final q = _query.trim().toLowerCase();
     return _displayedSignals.where((s) {
+      final isLive = _isLiveStatus(s.status);
+      if (_showHistory ? isLive : !isLive) {
+        return false;
+      }
       if (_statusFilter != 'all' &&
           s.status.toLowerCase() != _statusFilter) {
         return false;
@@ -308,172 +318,165 @@ class _SignalsTabState extends State<SignalsTab> {
   Widget build(BuildContext context) {
     final admins = _admins;
     final filtered = _filteredSignals;
-    final activeCount = _allSignals.where((s) {
-      final st = s.status.toLowerCase();
-      return st == 'active' || st == 'running';
-    }).length;
-    final winCount =
-        _allSignals.where((s) => s.status.toLowerCase() == 'profit').length;
-    final longCount =
-        _allSignals.where((s) => s.type.toLowerCase() == 'long').length;
-    final longPct = _allSignals.isEmpty
-        ? 0
-        : ((longCount / _allSignals.length) * 100).round();
-
-    final hasActiveFilters = _selectedAdminKey != 'all' ||
-        _statusFilter != 'all' ||
-        _typeFilter != 'all' ||
-        _query.trim().isNotEmpty;
 
     return RefreshIndicator(
       color: AppColors.primary,
       backgroundColor: AppColors.surface,
       onRefresh: () => _loadSignals(refresh: true),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          // Top Sentiment / Feed Card
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
+          // Single Header: Signal Feeder
+          Text('Signal Feeder', style: AppTheme.headline()),
+          const SizedBox(height: 4),
+          Text(
+            'Curated trade setups from our analysts.',
+            style: AppTheme.caption(AppColors.textSecondary),
+          ),
+          const SizedBox(height: 14),
+
+          // Simplified non-boxy Our Analysts selector
+          InkWell(
+            onTap: () => _openAnalystsSheet(admins),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 2),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.groups_rounded,
+                    size: 18,
+                    color: AppColors.secondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Our Analysts',
+                    style: AppTheme.bodySmall(AppColors.textPrimary).copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    _selectedAdminKey == 'all'
+                        ? '${admins.length} analysts'
+                        : _selectedAdminName,
+                    style: AppTheme.caption(
+                      _selectedAdminKey == 'all'
+                          ? AppColors.textMuted
+                          : AppColors.primaryHover,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: AppColors.textMuted,
+                  ),
+                ],
+              ),
             ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+          Divider(
+            height: 1,
+            thickness: 0.7,
+            color: AppColors.border.withValues(alpha: 0.55),
+          ),
+          const SizedBox(height: 12),
+
+          // Dropdown (All / Long / Short) on Left + History Toggle on Right
+          Row(
+            children: [
+              PopupMenuButton<String>(
+                initialValue: _typeFilter,
+                color: AppColors.surfaceElevated,
+                onSelected: (v) => setState(() => _typeFilter = v),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'all', child: Text('All')),
+                  PopupMenuItem(value: 'long', child: Text('Long')),
+                  PopupMenuItem(value: 'short', child: Text('Short')),
+                ],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Text('Signal Feed', style: AppTheme.subhead()),
-                          const SizedBox(width: 8),
-                          Text(
-                            _allSignals.isNotEmpty
-                                ? formatRelativeDate(_allSignals.first.createdAt)
-                                : 'Live',
-                            style: AppTheme.caption(AppColors.success)
-                                .copyWith(fontSize: 11),
-                          ),
-                        ],
+                      Text(
+                        _typeFilter == 'all'
+                            ? 'All'
+                            : (_typeFilter == 'long' ? 'Long' : 'Short'),
+                        style: AppTheme.caption(AppColors.textPrimary).copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              '$activeCount LIVE',
-                              style: AppTheme.overline(AppColors.success)
-                                  .copyWith(fontSize: 10),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            '$longPct% Long  •  $winCount TP',
-                            style: AppTheme.caption(AppColors.textSecondary),
-                          ),
-                        ],
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: AppColors.textSecondary,
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: () => _loadSignals(refresh: true),
-                  icon: Icon(
-                    Icons.refresh_rounded,
-                    color: _loading
-                        ? AppColors.primaryHover
-                        : AppColors.success,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Upper Bento Row: Total Signal & Our Analysts
-          Row(
-            children: [
-              Expanded(
-                child: _BentoCard(
-                  icon: Icons.candlestick_chart_rounded,
-                  iconColor: AppColors.primaryHover,
-                  badgeText: '$activeCount Live',
-                  badgeColor: AppColors.success,
-                  label: 'Total Signals',
-                  value: '${_allSignals.length}',
-                  selected: _selectedAdminKey == 'all',
-                  onTap: () => _selectAdmin(null),
-                ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _BentoCard(
-                  icon: Icons.groups_rounded,
-                  iconColor: AppColors.secondary,
-                  badgeText: _selectedAdminKey == 'all'
-                      ? 'View'
-                      : _selectedAdminName,
-                  badgeColor: _selectedAdminKey == 'all'
-                      ? AppColors.primaryHover
-                      : AppColors.secondary,
-                  label: 'Our Analysts',
-                  value: '${admins.length}',
-                  selected: _selectedAdminKey != 'all',
-                  onTap: () => _openAnalystsSheet(admins),
+              const Spacer(),
+              InkWell(
+                onTap: () => setState(() {
+                  _showHistory = !_showHistory;
+                  _statusFilter = 'all';
+                }),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _showHistory
+                        ? AppColors.primary.withValues(alpha: 0.16)
+                        : AppColors.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _showHistory
+                          ? AppColors.primary.withValues(alpha: 0.5)
+                          : AppColors.border,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.history_rounded,
+                        size: 15,
+                        color: _showHistory
+                            ? AppColors.primaryHover
+                            : AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'History',
+                        style: AppTheme.caption(
+                          _showHistory
+                              ? AppColors.primaryHover
+                              : AppColors.textSecondary,
+                        ).copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
-
-          // Section Header
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Text(
-                  _selectedAdminKey == 'all'
-                      ? 'Signals'
-                      : 'Signals • $_selectedAdminName',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTheme.headline(),
-                ),
-              ),
-              if (hasActiveFilters)
-                TextButton(
-                  onPressed: _resetFilters,
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                  ),
-                  child: Text(
-                    'View All',
-                    style: AppTheme.caption(AppColors.success),
-                  ),
-                ),
-            ],
-          ),
           const SizedBox(height: 10),
 
-          // Full-Width Side Segmented Pill (All / Long / Short)
-          _FullSideSegmentedBar(
-            value: _typeFilter,
-            onChanged: (v) => setState(() => _typeFilter = v),
-          ),
-          const SizedBox(height: 10),
-
-          // Search + Status Pills
+          // Search
           TextField(
             controller: _searchCtrl,
             onChanged: (v) => _debouncer.run(() {
@@ -504,32 +507,27 @@ class _SignalsTabState extends State<SignalsTab> {
                   : null,
             ),
           ),
-          const SizedBox(height: 10),
-          SizedBox(
-            height: 30,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: [
-                for (final status in [
-                  'all',
-                  'active',
-                  'running',
-                  'profit',
-                  'loss',
-                  'cancelled'
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: _StatusPill(
-                      label: status == 'all' ? 'ALL' : status.toUpperCase(),
-                      selected: _statusFilter == status,
-                      color: _statusColor(status),
-                      onTap: () => setState(() => _statusFilter = status),
+          if (_showHistory) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 30,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final status in ['all', 'profit', 'loss', 'cancelled'])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _StatusPill(
+                        label: status == 'all' ? 'ALL' : status.toUpperCase(),
+                        selected: _statusFilter == status,
+                        color: _statusColor(status),
+                        onTap: () => setState(() => _statusFilter = status),
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 12),
 
           // Feed Content
@@ -576,7 +574,10 @@ class _SignalsTabState extends State<SignalsTab> {
                     'No signals found',
                     style: AppTheme.bodySmall(AppColors.textSecondary),
                   ),
-                  if (hasActiveFilters) ...[
+                  if (_selectedAdminKey != 'all' ||
+                      _statusFilter != 'all' ||
+                      _typeFilter != 'all' ||
+                      _query.trim().isNotEmpty) ...[
                     const SizedBox(height: 8),
                     TextButton(
                       onPressed: _resetFilters,
@@ -589,16 +590,20 @@ class _SignalsTabState extends State<SignalsTab> {
                 ],
               ),
             )
-          else
-            ...filtered.map(
-              (s) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: _SignalRowTile(
-                  signal: s,
-                  onTap: () => _openSignalSheet(s),
+          else ...[
+            for (var i = 0; i < filtered.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: 0.7,
+                  color: AppColors.border.withValues(alpha: 0.55),
                 ),
+              _SignalRowTile(
+                signal: filtered[i],
+                onTap: () => _openSignalSheet(filtered[i]),
               ),
-            ),
+            ],
+          ],
         ],
       ),
     );
@@ -633,150 +638,6 @@ class _AdminSummary {
     required this.senderId,
     required this.name,
   });
-}
-
-class _BentoCard extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String badgeText;
-  final Color badgeColor;
-  final String label;
-  final String value;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _BentoCard({
-    required this.icon,
-    required this.iconColor,
-    required this.badgeText,
-    required this.badgeColor,
-    required this.label,
-    required this.value,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected ? AppColors.primary : AppColors.border,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Icon(icon, size: 18, color: iconColor),
-                ),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      badgeText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTheme.overline(badgeColor).copyWith(
-                        fontSize: 9.5,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              label,
-              style: AppTheme.caption(AppColors.textSecondary),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style: AppTheme.headline().copyWith(fontSize: 22),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _FullSideSegmentedBar extends StatelessWidget {
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  const _FullSideSegmentedBar({
-    required this.value,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: _item('all', 'All', AppColors.primary)),
-          Expanded(child: _item('long', 'Long', AppColors.success)),
-          Expanded(child: _item('short', 'Short', AppColors.error)),
-        ],
-      ),
-    );
-  }
-
-  Widget _item(String key, String label, Color activeColor) {
-    final selected = value == key;
-    return GestureDetector(
-      onTap: () => onChanged(key),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? activeColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          label,
-          style: AppTheme.caption(
-            selected ? Colors.white : AppColors.textSecondary,
-          ).copyWith(
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _AnalystSheetTile extends StatelessWidget {
@@ -911,17 +772,14 @@ class _SignalRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final isLong = signal.isLong;
     final rr = signal.riskRewardLabel;
+    final st = signal.status.toLowerCase();
+    final isLive = st == 'active' || st == 'running';
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -938,8 +796,10 @@ class _SignalRowTile extends StatelessWidget {
                   ),
                 ),
                 _DirectionBadge(isLong: isLong, label: signal.type),
-                const SizedBox(width: 6),
-                StatusBadge(status: signal.status),
+                if (!isLive) ...[
+                  const SizedBox(width: 6),
+                  StatusBadge(status: signal.status),
+                ],
               ],
             ),
             const SizedBox(height: 6),

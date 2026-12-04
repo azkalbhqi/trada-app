@@ -21,30 +21,7 @@ class ProfileTab extends StatefulWidget {
 }
 
 class _ProfileTabState extends State<ProfileTab> {
-  bool _syncing = false;
   bool _loggingOut = false;
-
-  Future<void> _syncProfile() async {
-    setState(() => _syncing = true);
-    try {
-      final fresh = await AuthService.instance.getMe();
-      if (!mounted) return;
-      widget.onUserUpdated(fresh);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Profile & session refreshed.'),
-          backgroundColor: AppColors.surfaceElevated,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: AppColors.error),
-      );
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
-  }
 
   Future<void> _logout() async {
     final confirmed = await showDialog<bool>(
@@ -184,17 +161,12 @@ class _ProfileTabState extends State<ProfileTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'ACCOUNT & SESSION DETAILS',
+                'ACCOUNT INFORMATION',
                 style: AppTheme.overline(AppColors.textMuted),
               ),
               const SizedBox(height: 12),
-              _ProfileRow(label: 'User ID', value: '#${user.id}'),
               _ProfileRow(label: 'Username', value: user.username),
               _ProfileRow(label: 'Email', value: user.email),
-              _ProfileRow(
-                label: 'Access Level',
-                value: user.role.toUpperCase(),
-              ),
               _ProfileRow(label: 'Member Since', value: joined),
               const _ProfileRow(
                 label: 'Auto-Login',
@@ -205,31 +177,6 @@ class _ProfileTabState extends State<ProfileTab> {
           ),
         ),
         const SizedBox(height: 16),
-
-        // Sync Session Button
-        OutlinedButton.icon(
-          onPressed: _syncing ? null : _syncProfile,
-          style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.primaryHover,
-            side: const BorderSide(color: AppColors.primary),
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          icon: _syncing
-              ? const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.primaryHover,
-                  ),
-                )
-              : const Icon(Icons.sync_rounded, size: 16),
-          label: const Text('Sync Session'),
-        ),
-        const SizedBox(height: 12),
 
         // Logout Button
         Container(

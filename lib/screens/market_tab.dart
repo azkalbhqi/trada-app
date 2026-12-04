@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../models/models.dart';
@@ -21,14 +22,99 @@ class _MarketTabState extends State<MarketTab> {
     (key: 'crypto', label: 'Crypto'),
   ];
 
+  final _searchCtrl = TextEditingController();
+  final _debouncer = Debouncer(delay: const Duration(milliseconds: 350));
+
   List<MarketModuleData> _modules = [];
   bool _loading = true;
   String? _error;
+
+  String _query = '';
+  bool _searching = false;
+  String? _searchError;
+  List<MarketSearchResult> _searchResults = [];
+  String? _fetchingSymbol;
+  int _searchSeq = 0;
 
   @override
   void initState() {
     super.initState();
     _loadMarkets();
+  }
+
+  @override
+  void dispose() {
+    _debouncer.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _debouncer.cancel();
+      _searchSeq++;
+      setState(() {
+        _query = '';
+        _searching = false;
+        _searchError = null;
+        _searchResults = [];
+      });
+      return;
+    }
+
+    setState(() {
+      _query = value;
+      _searching = true;
+      _searchError = null;
+    });
+
+    _debouncer.run(() async {
+      final seq = ++_searchSeq;
+      try {
+        final results = await PortalService.instance.searchMarket(
+          query: trimmed,
+          limit: 15,
+        );
+        if (!mounted || seq != _searchSeq) return;
+        setState(() {
+          _searchResults = results;
+          _searching = false;
+        });
+      } catch (e) {
+        if (!mounted || seq != _searchSeq) return;
+        setState(() {
+          _searchError = e.toString();
+          _searching = false;
+        });
+      }
+    });
+  }
+
+  Future<void> _openSearchResult(MarketSearchResult item) async {
+    if (_fetchingSymbol != null) return;
+    setState(() => _fetchingSymbol = item.yahooSymbol);
+    try {
+      final quote = await PortalService.instance.getMarketQuote(
+        symbol: item.yahooSymbol,
+        ticker: item.ticker,
+        name: item.name,
+        icon: item.icon,
+      );
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => QuoteDetailScreen(quote: quote),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load quote: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _fetchingSymbol = null);
+    }
   }
 
   Future<void> _loadMarkets({bool refresh = false}) async {
@@ -72,22 +158,7 @@ class _MarketTabState extends State<MarketTab> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text('Market', style: AppTheme.headline()),
-              ),
-              IconButton(
-                onPressed: () => _loadMarkets(refresh: true),
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  color: _loading
-                      ? AppColors.primaryHover
-                      : AppColors.textSecondary,
-                ),
-              ),
-            ],
-          ),
+          Text('Market', style: AppTheme.headline()),
           const SizedBox(height: 10),
           SizedBox(
             height: 34,
@@ -119,7 +190,80 @@ class _MarketTabState extends State<MarketTab> {
             ),
           ),
           const SizedBox(height: 12),
-          if (_error != null)
+          TextField(
+            controller: _searchCtrl,
+            onChanged: _onSearchChanged,
+            style: AppTheme.bodySmall(AppColors.textPrimary),
+            decoration: InputDecoration(
+              hintText: 'Search any ticker or company (AAPL, BBCA, ^GSPC)...',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 11,
+              ),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: 18,
+                color: AppColors.textMuted,
+              ),
+              suffixIcon: (_query.isNotEmpty || _searchCtrl.text.isNotEmpty)
+                  ? IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 16),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        _onSearchChanged('');
+                      },
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_query.trim().isNotEmpty) ...[
+            if (_searching)
+              ...List.generate(
+                3,
+                (_) => const Padding(
+                  padding: EdgeInsets.only(bottom: 10),
+                  child: TradaSkeletonBox(height: 62),
+                ),
+              )
+            else if (_searchError != null)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.error.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: AppColors.error.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  _searchError!,
+                  style: AppTheme.bodySmall(AppColors.error),
+                ),
+              )
+            else if (_searchResults.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: Center(
+                  child: Text(
+                    'No matching symbols found for "${_query.trim()}".',
+                    style: AppTheme.bodySmall(AppColors.textMuted),
+                  ),
+                ),
+              )
+            else
+              ..._searchResults.map(
+                (item) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _SearchResultTile(
+                    item: item,
+                    loading: _fetchingSymbol == item.yahooSymbol,
+                    onTap: () => _openSearchResult(item),
+                  ),
+                ),
+              ),
+          ] else if (_error != null)
             Container(
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
@@ -225,19 +369,7 @@ class _ModulePreviewSection extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           if (previewQuotes.isNotEmpty)
-            GridView.builder(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.48,
-              ),
-              itemCount: previewQuotes.length,
-              itemBuilder: (_, idx) => _QuoteCard(quote: previewQuotes[idx]),
-            )
+            _QuoteList(quotes: previewQuotes)
           else if (previewListings.isNotEmpty)
             Container(
               decoration: BoxDecoration(
@@ -281,6 +413,10 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
   String _query = '';
   bool _loading = true;
   String? _error;
+  bool _remoteSearching = false;
+  List<MarketSearchResult> _remoteResults = [];
+  String? _fetchingSymbol;
+  int _searchSeq = 0;
 
   @override
   void initState() {
@@ -294,6 +430,78 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
     _debouncer.dispose();
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      _debouncer.cancel();
+      _searchSeq++;
+      setState(() {
+        _query = '';
+        _remoteSearching = false;
+        _remoteResults = [];
+      });
+      return;
+    }
+
+    final shouldRemoteSearch = widget.moduleKey != 'crypto';
+    setState(() {
+      _query = value;
+      _remoteSearching = shouldRemoteSearch;
+    });
+
+    _debouncer.run(() async {
+      if (!mounted) return;
+      if (!shouldRemoteSearch) return;
+      final seq = ++_searchSeq;
+      try {
+        final categoryFilter =
+            (widget.moduleKey == 'us-stocks' ||
+                    widget.moduleKey == 'indo-stocks')
+                ? widget.moduleKey
+                : null;
+        final results = await PortalService.instance.searchMarket(
+          query: trimmed,
+          category: categoryFilter,
+          limit: 15,
+        );
+        if (!mounted || seq != _searchSeq) return;
+        setState(() {
+          _remoteResults = results;
+          _remoteSearching = false;
+        });
+      } catch (_) {
+        if (!mounted || seq != _searchSeq) return;
+        setState(() => _remoteSearching = false);
+      }
+    });
+  }
+
+  Future<void> _openSearchResult(MarketSearchResult item) async {
+    if (_fetchingSymbol != null) return;
+    setState(() => _fetchingSymbol = item.yahooSymbol);
+    try {
+      final quote = await PortalService.instance.getMarketQuote(
+        symbol: item.yahooSymbol,
+        ticker: item.ticker,
+        name: item.name,
+        icon: item.icon,
+      );
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => QuoteDetailScreen(quote: quote),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to load quote: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _fetchingSymbol = null);
+    }
   }
 
   Future<void> _loadCategory({bool refresh = false}) async {
@@ -337,17 +545,6 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: Text(widget.title, style: AppTheme.subhead()),
-        actions: [
-          IconButton(
-            onPressed: () => _loadCategory(refresh: true),
-            icon: Icon(
-              Icons.refresh_rounded,
-              color: _loading
-                  ? AppColors.primaryHover
-                  : AppColors.textSecondary,
-            ),
-          ),
-        ],
       ),
       body: SafeArea(
         top: false,
@@ -360,9 +557,7 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
             children: [
               TextField(
                 controller: _searchCtrl,
-                onChanged: (v) => _debouncer.run(() {
-                  if (mounted) setState(() => _query = v);
-                }),
+                onChanged: _onSearchChanged,
                 style: AppTheme.bodySmall(AppColors.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Search ${widget.title.toLowerCase()}...',
@@ -380,9 +575,8 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
                       ? IconButton(
                           icon: const Icon(Icons.close_rounded, size: 16),
                           onPressed: () {
-                            _debouncer.cancel();
                             _searchCtrl.clear();
-                            setState(() => _query = '');
+                            _onSearchChanged('');
                           },
                         )
                       : null,
@@ -414,20 +608,49 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
                 )
               else ...[
                 if (quotes.isNotEmpty)
-                  GridView.builder(
-                    padding: EdgeInsets.zero,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 1.48,
-                    ),
-                    itemCount: quotes.length,
-                    itemBuilder: (_, idx) => _QuoteCard(quote: quotes[idx]),
+                  _QuoteList(
+                    quotes: quotes,
+                    isYieldCategory: widget.moduleKey == 'us-treasury',
                   ),
+                if (q.isNotEmpty && widget.moduleKey != 'crypto') ...[
+                  if (quotes.isNotEmpty) const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Text(
+                        'ON-DEMAND SEARCH',
+                        style: AppTheme.caption(AppColors.textMuted).copyWith(
+                          letterSpacing: 0.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (_remoteSearching) ...[
+                        const SizedBox(width: 8),
+                        const SizedBox(
+                          width: 12,
+                          height: 12,
+                          child: CircularProgressIndicator(strokeWidth: 1.8),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (!_remoteSearching && _remoteResults.isEmpty)
+                    Text(
+                      'No extra symbols found for "${_query.trim()}".',
+                      style: AppTheme.bodySmall(AppColors.textMuted),
+                    )
+                  else
+                    ..._remoteResults.map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _SearchResultTile(
+                          item: item,
+                          loading: _fetchingSymbol == item.yahooSymbol,
+                          onTap: () => _openSearchResult(item),
+                        ),
+                      ),
+                    ),
+                ],
                 if (listings.isNotEmpty) ...[
                   if (quotes.isNotEmpty) const SizedBox(height: 16),
                   Container(
@@ -507,78 +730,292 @@ class _MarketCategoryPageState extends State<MarketCategoryPage> {
   }
 }
 
-class _QuoteCard extends StatelessWidget {
-  final MarketQuote quote;
+class _QuoteList extends StatelessWidget {
+  final List<MarketQuote> quotes;
+  final bool isYieldCategory;
 
-  const _QuoteCard({required this.quote});
+  const _QuoteList({
+    required this.quotes,
+    this.isYieldCategory = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (var i = 0; i < quotes.length; i++) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 0.7,
+              color: AppColors.border.withValues(alpha: 0.55),
+            ),
+          _QuoteListRow(
+            quote: quotes[i],
+            isYieldCategory: isYieldCategory,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _QuoteListRow extends StatelessWidget {
+  final MarketQuote quote;
+  final bool isYieldCategory;
+
+  const _QuoteListRow({
+    required this.quote,
+    this.isYieldCategory = false,
+  });
+
+  String _formatChangeText(MarketQuote q) {
+    final pct = q.percentChange ?? 0;
+    final rawChange = q.change ??
+        (q.price != null && q.previousClose != null
+            ? q.price! - q.previousClose!
+            : null);
+
+    final pctStr = '${pct > 0 ? '+' : ''}${pct.toStringAsFixed(2)}%';
+    if (rawChange == null) return '($pctStr)';
+
+    final abs = rawChange.abs();
+    final decimals = isYieldCategory ? 3 : (abs >= 100 ? 0 : (abs >= 1 ? 2 : 4));
+    final sign = rawChange > 0 ? '+' : (rawChange < 0 ? '-' : '');
+    return '$sign${abs.toStringAsFixed(decimals)} ($pctStr)';
+  }
 
   @override
   Widget build(BuildContext context) {
     final pct = quote.percentChange ?? 0;
-    final isPos = pct >= 0;
-    final deltaColor = isPos ? AppColors.success : AppColors.error;
+    final deltaColor = pct > 0.001
+        ? AppColors.success
+        : (pct < -0.001 ? AppColors.error : AppColors.textMuted);
     final prefix = quote.currency == 'IDR' ? 'Rp ' : '\$';
+    final priceText = quote.error != null
+        ? 'Unavailable'
+        : isYieldCategory && quote.price != null
+            ? '${quote.price!.toStringAsFixed(2)}%'
+            : formatPrice(quote.price, prefix: prefix);
 
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => QuoteDetailScreen(quote: quote)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  quote.ticker,
-                  overflow: TextOverflow.ellipsis,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 12),
+        child: Row(
+          children: [
+            _TickerIcon(url: quote.icon, label: quote.ticker, size: 36),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    quote.ticker,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.headline().copyWith(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    quote.name ?? quote.yahooSymbol ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.caption(AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 58,
+              height: 24,
+              child: CustomPaint(
+                painter: _SparklinePainter(quote: quote, color: deltaColor),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  priceText,
                   style: AppTheme.mono(
-                    size: 13,
+                    size: 14,
                     weight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: deltaColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  '${isPos ? '+' : ''}${pct.toStringAsFixed(2)}%',
+                const SizedBox(height: 2),
+                Text(
+                  _formatChangeText(quote),
                   style: AppTheme.mono(
-                    size: 10,
-                    weight: FontWeight.w700,
+                    size: 11,
+                    weight: FontWeight.w600,
                     color: deltaColor,
                   ),
                 ),
-              ),
-            ],
-          ),
-          Text(
-            quote.name ?? quote.yahooSymbol ?? '',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.caption(AppColors.textMuted),
-          ),
-          Text(
-            quote.error != null
-                ? 'Unavailable'
-                : formatPrice(quote.price, prefix: prefix),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppTheme.mono(
-              size: 15,
-              weight: FontWeight.w700,
-              color: AppColors.textPrimary,
+              ],
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SparklinePainter extends CustomPainter {
+  final MarketQuote quote;
+  final Color color;
+
+  _SparklinePainter({required this.quote, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final padY = 2.5;
+    final price = quote.price;
+    if (price == null) {
+      final midY = size.height / 2;
+      _drawDashedLine(canvas, size.width, midY);
+      return;
+    }
+
+    final prev = quote.previousClose ?? quote.open ?? price;
+    final open = quote.open ?? prev;
+    final low = quote.low ?? math.min(price, math.min(prev, open));
+    final high = quote.high ?? math.max(price, math.max(prev, open));
+    final pct = quote.percentChange ?? 0;
+
+    var hash = 0;
+    for (var i = 0; i < quote.ticker.length; i++) {
+      hash = (hash * 31 + quote.ticker.codeUnitAt(i)) & 0x7fffffff;
+    }
+    double jitter(int idx) {
+      final x = math.sin(hash + idx * 1.7) * 10000;
+      return x - x.floorToDouble();
+    }
+
+    final mid = (high + low) / 2;
+    final span = math.max(
+      high - low,
+      math.max((price - prev).abs(), price * 0.004),
+    );
+    final rawSeries = <double>[
+      open,
+      open + (jitter(1) - 0.5) * span * 0.45,
+      pct >= 0
+          ? low + span * (0.2 + jitter(2) * 0.35)
+          : high - span * (0.1 + jitter(2) * 0.3),
+      mid + (jitter(3) - 0.5) * span * 0.5,
+      pct >= 0
+          ? high - span * (0.05 + jitter(4) * 0.25)
+          : low + span * (0.05 + jitter(4) * 0.25),
+      mid + (price - mid) * 0.55 + (jitter(5) - 0.5) * span * 0.25,
+      price,
+    ];
+
+    final minVal = math.min(rawSeries.reduce(math.min), prev);
+    final maxVal = math.max(rawSeries.reduce(math.max), prev);
+    final range = math.max(maxVal - minVal, 1e-6);
+
+    double toY(double v) =>
+        padY + ((maxVal - v) / range) * (size.height - padY * 2);
+
+    _drawDashedLine(canvas, size.width, toY(prev));
+
+    final path = Path();
+    for (var i = 0; i < rawSeries.length; i++) {
+      final x = (i / (rawSeries.length - 1)) * size.width;
+      final y = toY(rawSeries[i]);
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+
+    final linePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(path, linePaint);
+  }
+
+  void _drawDashedLine(Canvas canvas, double width, double y) {
+    final dashPaint = Paint()
+      ..color = const Color(0xFF52525B)
+      ..strokeWidth = 1.0;
+    const dashWidth = 3.0;
+    const dashSpace = 3.0;
+    double startX = 0;
+    while (startX < width) {
+      canvas.drawLine(
+        Offset(startX, y),
+        Offset(math.min(startX + dashWidth, width), y),
+        dashPaint,
+      );
+      startX += dashWidth + dashSpace;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
+      oldDelegate.quote.ticker != quote.ticker ||
+      oldDelegate.quote.price != quote.price ||
+      oldDelegate.color != color;
+}
+
+class _TickerIcon extends StatelessWidget {
+  final String? url;
+  final String label;
+  final double size;
+
+  const _TickerIcon({
+    required this.url,
+    required this.label,
+    required this.size,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: AppColors.surfaceElevated,
+        borderRadius: BorderRadius.circular(size * 0.28),
+        border: Border.all(color: AppColors.borderStrong),
+      ),
+      child: Text(
+        label.isNotEmpty ? label.substring(0, label.length >= 2 ? 2 : 1) : '?',
+        style: AppTheme.mono(
+          size: size * 0.36,
+          weight: FontWeight.w700,
+          color: AppColors.textSecondary,
+        ),
+      ),
+    );
+
+    if (url == null || url!.isEmpty) return fallback;
+
+    return ClipOval(
+      child: Image.network(
+        url!,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
       ),
     );
   }
@@ -609,12 +1046,19 @@ class _ListingRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: 30,
+              width: 28,
               child: Text(
                 '#${coin.cmcRank}',
                 style: AppTheme.mono(size: 11, color: AppColors.textMuted),
               ),
             ),
+            _TickerIcon(
+              url: coin.icon ??
+                  'https://s2.coinmarketcap.com/static/img/coins/64x64/${coin.id}.png',
+              label: coin.symbol,
+              size: 26,
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -652,6 +1096,236 @@ class _ListingRow extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class QuoteDetailScreen extends StatelessWidget {
+  final MarketQuote quote;
+
+  const QuoteDetailScreen({super.key, required this.quote});
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = quote.percentChange ?? 0;
+    final chg = quote.change ?? 0;
+    final isPos = pct >= 0;
+    final deltaColor = isPos ? AppColors.success : AppColors.error;
+    final prefix = quote.currency == 'IDR' ? 'Rp ' : '\$';
+    final hasRange = quote.low != null &&
+        quote.high != null &&
+        quote.price != null &&
+        quote.high! > quote.low!;
+    final rangePct = hasRange
+        ? ((quote.price! - quote.low!) / (quote.high! - quote.low!))
+            .clamp(0.0, 1.0)
+        : 0.0;
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: Text(quote.ticker, style: AppTheme.headline().copyWith(fontSize: 18)),
+      ),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _TickerIcon(
+                        url: quote.icon,
+                        label: quote.ticker,
+                        size: 38,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              quote.ticker,
+                              style: AppTheme.headline().copyWith(fontSize: 18),
+                            ),
+                            if (quote.name != null && quote.name!.isNotEmpty)
+                              Text(
+                                quote.name!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.caption(AppColors.textSecondary),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (quote.yahooSymbol != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceElevated,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            quote.yahooSymbol!,
+                            style: AppTheme.mono(
+                              size: 11,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  if (quote.error != null)
+                    Text(
+                      quote.error!,
+                      style: AppTheme.bodySmall(AppColors.error),
+                    )
+                  else ...[
+                    Text(
+                      formatPrice(quote.price, prefix: prefix),
+                      style: AppTheme.mono(
+                        size: 28,
+                        weight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: deltaColor.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${isPos ? '+' : ''}${chg.toStringAsFixed(2)} (${isPos ? '+' : ''}${pct.toStringAsFixed(2)}%)',
+                            style: AppTheme.mono(
+                              size: 12,
+                              weight: FontWeight.w700,
+                              color: deltaColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (hasRange) ...[
+                    const SizedBox(height: 18),
+                    const Divider(color: AppColors.border, height: 1),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'L ${formatPrice(quote.low, prefix: prefix)}',
+                          style: AppTheme.mono(
+                            size: 11,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                        Text(
+                          'Intraday Range',
+                          style: AppTheme.caption(AppColors.textSecondary),
+                        ),
+                        Text(
+                          'H ${formatPrice(quote.high, prefix: prefix)}',
+                          style: AppTheme.mono(
+                            size: 11,
+                            color: AppColors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: rangePct,
+                        minHeight: 6,
+                        backgroundColor: AppColors.surfaceElevated,
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          AppColors.primary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  _MetricRow(
+                    label: 'Open',
+                    value: quote.open != null
+                        ? formatPrice(quote.open, prefix: prefix)
+                        : '--',
+                  ),
+                  _MetricRow(
+                    label: 'Previous Close',
+                    value: quote.previousClose != null
+                        ? formatPrice(quote.previousClose, prefix: prefix)
+                        : '--',
+                  ),
+                  _MetricRow(
+                    label: 'Day High',
+                    value: quote.high != null
+                        ? formatPrice(quote.high, prefix: prefix)
+                        : '--',
+                  ),
+                  _MetricRow(
+                    label: 'Day Low',
+                    value: quote.low != null
+                        ? formatPrice(quote.low, prefix: prefix)
+                        : '--',
+                  ),
+                  _MetricRow(
+                    label: 'Volume',
+                    value: quote.volume != null
+                        ? formatCompactMoney(quote.volume)
+                        : '--',
+                  ),
+                  _MetricRow(
+                    label: 'Currency',
+                    value: quote.currency ?? 'USD',
+                  ),
+                  if (quote.updatedAt != null)
+                    _MetricRow(
+                      label: 'Updated',
+                      value: formatRelativeDate(
+                        DateTime.tryParse(quote.updatedAt!),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -862,6 +1536,83 @@ class _MetricRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SearchResultTile extends StatelessWidget {
+  final MarketSearchResult item;
+  final bool loading;
+  final VoidCallback onTap;
+
+  const _SearchResultTile({
+    required this.item,
+    required this.loading,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitleParts = <String>[
+      if (item.name.isNotEmpty) item.name,
+      if (item.exchange != null && item.exchange!.isNotEmpty) item.exchange!,
+    ];
+
+    return Material(
+      color: AppColors.surface,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: loading ? null : onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              _TickerIcon(url: item.icon, label: item.ticker, size: 30),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.ticker,
+                      style: AppTheme.headline().copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    if (subtitleParts.isNotEmpty)
+                      Text(
+                        subtitleParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.caption(AppColors.textMuted),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (loading)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
